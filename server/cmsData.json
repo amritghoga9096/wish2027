@@ -1,0 +1,201 @@
+{
+  "vip": {
+    "title": "Wish2027 VIP Gold Pack",
+    "price": 19,
+    "mrp": 99,
+    "currency": "INR",
+    "sharesForFreeVip": 3,
+    "badgeText": "New Year 2027 Special",
+    "perks": [
+      "Watermark-Free 1080×1920 HD Instagram & WhatsApp Posters",
+      "Custom Circular Gold Photo Frame on your 2027 Card",
+      "Exclusive VIP Gold Foil & Royal Crimson Poster Themes",
+      "100% Ad-Free Experience across Wish2027"
+    ]
+  },
+  "audio": {
+    "enabled": true,
+    "url": "/assets/custom-audio.mp3?v=1796124403345",
+    "loop": true,
+    "volume": 0.45
+  },
+  "adNetworks": {
+    "enabled": true,
+    "headScript": "",
+    "topBannerHtml": "",
+    "afterScratchHtml": "",
+    "inFeedHtml": "",
+    "smartlinkUrl": "",
+    "adsgramBlockId": "",
+    "monetagTmaZone": ""
+  },
+  "appOpenAd": {
+    "enabled": true,
+    "skipAfterSeconds": 5,
+    "oncePerSession": true,
+    "sponsorBadge": "SPONSORED • NEW YEAR 2027 SALE",
+    "headline": "Flat 70% OFF — New Year 2027 Luxury Party & Gift Deals! ✨",
+    "description": "Warm Gold Fairy Lights, 2027 Leather Diaries, Party Speakers & Luxury Perfumes — Limited Stock New Year Offer!",
+    "offerTag": "STARTING ₹299 ONLY",
+    "ctaLabel": "Grab 70% OFF Deal Now →",
+    "ctaUrl": "https://www.amazon.in/s?k=new+year+gift+hamper+lights&tag=wish2027-21",
+    "bannerImageUrl": "/assets/app-open-banner.webp",
+    "customHtml": ""
+  },
+  "spinRewards": [
+    {
+      "id": "iphone_jackpot",
+      "label": "iPhone 16 Pro (Grand Prize)",
+      "shortLabel": "📱 iPhone",
+      "emoji": "📱",
+      "imageUrl": "",
+      "type": "real_prize",
+      "isRealPrize": true,
+      "winChance": 0,
+      "color": "#dc2626",
+      "description": "UNBELIEVABLE! Aapne Grand Real Prize jeeta hai! Neeche Telegram Bot button dabakar apna Claim Code verify karein."
+    },
+    {
+      "id": "cash_voucher",
+      "label": "₹500 Amazon Gift Voucher",
+      "shortLabel": "💵 ₹500 Gift",
+      "emoji": "💵",
+      "imageUrl": "",
+      "type": "real_prize",
+      "isRealPrize": true,
+      "winChance": 0,
+      "color": "#059669",
+      "description": "Congratulations! Aapne ₹500 Amazon Gift Voucher jeeta hai! Claim karne ke liye Telegram Bot par message karein."
+    },
+    {
+      "id": "vip_pass",
+      "label": "VIP Gold Pack (FREE!)",
+      "shortLabel": "👑 VIP Pass",
+      "emoji": "👑",
+      "imageUrl": "/assets/vip-gold-badge.webp",
+      "type": "vip",
+      "isRealPrize": false,
+      "winChance": 10,
+      "color": "#d97706",
+      "description": "Badhai ho! Aapne FREE VIP Gold Pack jeet liya — Watermark-Free HD Poster + Photo Frame abhi unlock ho gaya!"
+    },
+    {
+      "id": "mega_deal",
+      "label": "70% OFF New Year Loot Deal",
+      "shortLabel": "🎁 70% Deal",
+      "emoji": "🎁",
+      "imageUrl": "/assets/hero-gift-2027.webp",
+      "type": "deal",
+      "isRealPrize": false,
+      "winChance": 35,
+      "color": "#db2777",
+      "description": "Exclusive New Year 2027 70% OFF Gift Deal unlocked! Deals tab mein turant check karein."
+    },
+    {
+      "id": "bonus_spin",
+      "label": "Free Extra Spin!",
+      "shortLabel": "🔥 +1 Spin",
+      "emoji": "🔥",
+      "imageUrl": "",
+      "type": "extra_spin",
+      "isRealPrize": false,
+      "winChance": 25,
+      "color": "#0284c7",
+      "description": "Lucky! Aapko 1 aur FREE Bonus Spin mila hai — dubara ghumaiye!"
+    },
+    {
+      "id": "hd_pack",
+      "label": "2027 Wealth Badge + HD Poster",
+      "shortLabel": "🔮 HD Pack",
+      "emoji": "🔮",
+      "imageUrl": "",
+      "type": "poster",
+      "isRealPrize": false,
+      "winChance": 30,
+      "color": "#7c3aed",
+      "description": "Rare 2027 Wealth Magnet Badge & 9:16 HD WhatsApp/Instagram Status Poster Maker unlocked!"
+    }
+  ],
+  "customWishes": [
+    {
+      "id": "adm-w-1796124588697",
+      "lang": "hinglish",
+      "category": "friends",
+      "text": "Naya saal 2027 aapke liye dher saari khushiyan aur kamyabi lekar aaye! ✨"
+    }
+  ],
+  "deals": [
+    {
+      "id": "deal-1",
+      "title": "Warm Gold Fairy Curtain Lights (300 LED)",
+      "subtitle": "New Year 2027 Home & Party Decor Bestseller",
+      "price": "₹299",
+      "mrp": "₹999",
+      "discount": "70% OFF",
+      "badge": "🔥 Trending",
+      "platform": "Amazon India",
+      "emoji": "✨",
+      "affiliateUrl": "https://www.amazon.in/s?k=fairy+curtain+lights+decoration&tag=wish2027-21"
+    },
+    {
+      "id": "deal-2",
+      "title": "Premium 2027 Hardcover Leather Planner Diary",
+      "subtitle": "Daily Goal Tracker + Metal Pen Gift Box",
+      "price": "₹349",
+      "mrp": "₹799",
+      "discount": "56% OFF",
+      "badge": "🎁 Best Gift",
+      "platform": "Amazon India",
+      "emoji": "📓",
+      "affiliateUrl": "https://www.amazon.in/s?k=2027+planner+diary+gift+set&tag=wish2027-21"
+    },
+    {
+      "id": "deal-3",
+      "title": "Mini RGB Bluetooth Party Speaker (10W Bass)",
+      "subtitle": "31st Dec House Party Special — 8 Hr Battery",
+      "price": "₹599",
+      "mrp": "₹1,499",
+      "discount": "60% OFF",
+      "badge": "🎵 Party Hit",
+      "platform": "Amazon India",
+      "emoji": "🔊",
+      "affiliateUrl": "https://www.amazon.in/s?k=rgb+bluetooth+party+speaker&tag=wish2027-21"
+    },
+    {
+      "id": "deal-4",
+      "title": "Luxury Unisex Perfume Gift Set (4 × 20ml)",
+      "subtitle": "Long-Lasting Party Fragrance — Top New Year Gift",
+      "price": "₹449",
+      "mrp": "₹1,199",
+      "discount": "63% OFF",
+      "badge": "💎 Luxury",
+      "platform": "Amazon India",
+      "emoji": "🧴",
+      "affiliateUrl": "https://www.amazon.in/s?k=luxury+perfume+gift+set+india&tag=wish2027-21"
+    },
+    {
+      "id": "deal-5",
+      "title": "LED Personalized 3D Moon Lamp (16 Colors)",
+      "subtitle": "Touch Control + Remote — Best for Friends & Crush",
+      "price": "₹499",
+      "mrp": "₹1,299",
+      "discount": "62% OFF",
+      "badge": "❤️ Romantic",
+      "platform": "Amazon India",
+      "emoji": "🌕",
+      "affiliateUrl": "https://www.amazon.in/s?k=3d+moon+lamp+gift&tag=wish2027-21"
+    },
+    {
+      "id": "deal-6",
+      "title": "Royal Dry Fruits & Chocolate New Year Hamper",
+      "subtitle": "Family & Office Gifting Premium Box",
+      "price": "₹549",
+      "mrp": "₹1,099",
+      "discount": "50% OFF",
+      "badge": "👨‍👩‍👧 Family Pick",
+      "platform": "Amazon India",
+      "emoji": "🍫",
+      "affiliateUrl": "https://www.amazon.in/s?k=new+year+dry+fruits+chocolate+gift+hamper&tag=wish2027-21"
+    }
+  ]
+}
