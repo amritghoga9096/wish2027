@@ -27,6 +27,9 @@ services:
     environment:
       PORT: "4000"
       NODE_ENV: "production"
+      RUNTIME_SETTINGS_FILE: /data/runtimeSettings.json
+    volumes:
+      - settings_data:/data
     expose:
       - "4000"
     restart: unless-stopped
@@ -47,5 +50,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  settings_data:
   caddy_data:
   caddy_config:

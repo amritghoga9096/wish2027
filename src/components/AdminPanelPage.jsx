@@ -18,15 +18,18 @@ import {
   Upload,
   MessageSquareHeart,
   Gift,
+  Settings2,
 } from 'lucide-react';
 import { LANGUAGES } from '../data/wishesData.js';
+import AdminSettingsTab from './AdminSettingsTab.jsx';
 
 /**
  * ============================================================================
- * WISH2027 — COMPLETE 7-TAB OWNER ADMIN PANEL (/admin)
+ * WISH2027 — COMPLETE 8-TAB OWNER ADMIN PANEL (/admin)
  * ============================================================================
  * Zero secrets/defaults shown in UI!
- * Tabs: Overview | Spin & Prizes (%) | VIP Pack | Deals | Audio & Real Ads | Wishes | Orders & PG
+ * Tabs: Overview | Spin & Prizes (%) | VIP Pack | Deals | Audio & Real Ads |
+ *       Wishes | Orders & PG | Settings (.env values + payment toggles)
  */
 export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
   const [adminKey, setAdminKey] = useState('');
@@ -288,7 +291,7 @@ export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
                 Wish2027 Admin Panel
               </h1>
               <p className="text-[11px] text-amber-100/60">
-                Spin % • Real Prizes • Custom Audio • Live Ads • Deals • VIP • Orders
+                Spin % • Real Prizes • Custom Audio • Live Ads • Deals • VIP • Orders • Settings (.env + Payments)
               </p>
             </div>
           </div>
@@ -370,6 +373,7 @@ export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
                 { id: 'deals', label: `Deals (${cms?.deals?.length || 0})`, icon: ShoppingBag },
                 { id: 'wishes', label: 'Wishes', icon: MessageSquareHeart },
                 { id: 'orders', label: 'Orders & PG', icon: Terminal },
+                { id: 'settings', label: 'Settings', icon: Settings2 },
               ].map((t) => {
                 const Icon = t.icon;
                 return (
@@ -435,6 +439,12 @@ export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
                   <div className="flex justify-between">
                     <span className="text-amber-100/65">Razorpay Orders API:</span>
                     <strong className="text-emerald-300">{overview.system.razorpay || 'NOT_CONFIGURED'}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-amber-100/65">Payment Methods Ready:</span>
+                    <strong className={overview.system.paymentMethodsReady > 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                      {overview.system.paymentMethodsReady || 0} / 4 — Settings tab se manage karein
+                    </strong>
                   </div>
                 </div>
               </div>
@@ -1400,6 +1410,16 @@ export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
                 </div>
               </div>
             )}
+
+            {/* ===================== TAB 8: SETTINGS (.env + PAYMENT METHODS) ===================== */}
+            {/* hidden rakha hai (unmount nahi) taaki tab switch par unsaved drafts na udein */}
+            <div className={activeTab === 'settings' ? '' : 'hidden'}>
+              <AdminSettingsTab
+                adminKey={adminKey}
+                flashNotice={flashNotice}
+                setError={setError}
+              />
+            </div>
           </div>
         )}
       </div>

@@ -674,23 +674,63 @@ export function createTelegramBot() {
   return bot;
 }
 
-export async function startTelegramBot() {
-  const bot = createTelegramBot();
-  if (!bot) return null;
-
+async function startBot() {
+  let bot;
   try {
+    bot = createTelegramBot();
+    if (!bot) return null;
     await bot.api.getMe();
     await configureBotProfileAndCommands(bot);
     bot.start({
       onStart: (botInfo) => {
         console.log(`🤖 Telegram Bot LIVE as @${botInfo.username} (Slash Suggestions + Menu + Force-Join Active)`);
       },
+    }).catch((err) => {
+      console.error('[Bot] Polling stopped:', err?.message || err);
+      if (botInstance === bot) botInstance = null;
     });
     return bot;
   } catch (err) {
     console.error('⚠️  Telegram Bot failed to start (check TELEGRAM_BOT_TOKEN in .env):', err.message);
+    // Failed bot ko instance me mat rakho — warna health/status galat "running" dikhayega.
+    if (botInstance === bot) {
+      botInstance = null;
+    }
     return null;
   }
+}
+
+/**
+ * Admin Panel → Settings se TELEGRAM_BOT_TOKEN / TELEGRAM_BOT_USERNAME
+ * badalne par purana bot band karke naye token se dobara start karta hai.
+ * Naya token galat ho to bot band rahega (log me reason ayega) — panel se
+ * sahi token dobara save karne par ye function phir chalega aur bot live
+ * ho jayega. Server kabhi crash nahi hota is flow se.
+ */
+let lifecycle = Promise.resolve();
+
+export function startTelegramBot() {
+  lifecycle = lifecycle.catch(() => {}).then(() => startBot());
+  return lifecycle;
+}
+
+export function restartTelegramBot() {
+  lifecycle = lifecycle.catch(() => {}).then(async () => {
+  const oldBot = botInstance;
+  botInstance = null;
+
+  if (oldBot) {
+    try {
+      await oldBot.stop();
+      console.log('🤖 Telegram Bot stopped (settings change — restarting with new config)...');
+    } catch (err) {
+      console.warn('[Bot Restart] Purana bot stop nahi ho paya:', err?.message || err);
+    }
+  }
+
+  return startBot();
+  });
+  return lifecycle;
 }
 
 export function getBotInstance() {
