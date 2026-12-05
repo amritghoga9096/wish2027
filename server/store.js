@@ -34,6 +34,30 @@ const memMetrics = {
   smartlinkClicks: 0,
 };
 
+// Destructive admin action. Delete only collections owned by this app; never
+// drop the database or its indexes (it may contain unrelated collections).
+let databaseClearInProgress = false;
+export async function clearApplicationDatabase(confirm) {
+  if (confirm !== 'DELETE ALL APP DATA') throw new Error('Confirmation phrase is incorrect.');
+  if (!isDatabaseConnected()) throw new Error('MongoDB is not connected. No data was deleted.');
+  if (databaseClearInProgress) throw new Error('A database clear is already in progress.');
+  databaseClearInProgress = true;
+  try {
+    const orders = await OrderModel.deleteMany({});
+    const users = await TelegramUserModel.deleteMany({});
+    memUsers.clear();
+    memOrders.clear();
+    memPrizeClaims.clear();
+    for (const key of Object.keys(memMetrics)) memMetrics[key] = 0;
+    return { orders: orders.deletedCount, users: users.deletedCount };
+  } catch (err) {
+    console.error('[Database clear] Failed or partially completed:', err.message);
+    throw new Error('Database clear failed or partially completed. Check the server logs and restore from backup if needed.');
+  } finally {
+    databaseClearInProgress = false;
+  }
+}
+
 function requirePaymentDatabase() {
   if (!isDatabaseConnected()) {
     throw new Error(
