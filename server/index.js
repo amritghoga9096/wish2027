@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 
 import {
   PAYMENT_CONFIG,
+  refreshPaymentConfig,
   buildCreateOrderPayload,
   verifyWebhookSignature,
   verifyBasePayCreateOrderResponse,
@@ -19,7 +20,12 @@ import {
   verifyRazorpayWebhookSignature,
 } from './paymentConfig.js';
 
-import { APP_CONFIG } from './config.js';
+import { APP_CONFIG, refreshAppConfig } from './config.js';
+import {
+  getSettingsForAdmin,
+  setRuntimeValues,
+  registerSettingsChangeListener,
+} from './runtimeSettings.js';
 import { connectDatabase, isDatabaseConnected } from './db.js';
 
 import {
@@ -46,7 +52,7 @@ import {
 
 import { getAffiliateDeals } from './dealsConfig.js';
 import { getCmsData, saveCmsData, pickWeightedSpinReward } from './cmsStore.js';
-import { startTelegramBot, getBotInstance } from './bot/index.js';
+import { startTelegramBot, restartTelegramBot, getBotInstance } from './bot/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,6 +85,15 @@ app.use(
   cors({
     origin(origin, callback) {
       if (!origin || allowedOrigins.has(origin)) {
+        return callback(null, true);
+      }
+
+      // Panel → Settings se PUBLIC_SITE_URL badalne par nayi origin bhi allow
+      // (allowedOrigins startup par bana tha — live value yahan check karte hain).
+      if (
+        origin === APP_CONFIG.publicSiteUrl ||
+        origin === PAYMENT_CONFIG.publicSiteUrl
+      ) {
         return callback(null, true);
       }
 
@@ -393,6 +408,122 @@ function isBasePayAvailable(amount) {
   );
 }
 
+// ----------------------------------------------------------------------------
+// ADMIN SETTINGS LIVE-APPLY LISTENER
+// Panel → Settings se koi value save hote hi:
+// 1) APP_CONFIG + PAYMENT_CONFIG turant refresh (bina restart naye toggles/
+//    credentials effective)
+// 2) Telegram token/username badla ho to bot auto-restart (background me —
+//    save response ko block nahi karta; galat token par bot band rahega aur
+//    sahi token dobara save karne se live ho jayega)
+// ----------------------------------------------------------------------------
+registerSettingsChangeListener(({ changedKeys }) => {
+  refreshAppConfig();
+  refreshPaymentConfig();
+
+  if (
+    changedKeys.includes('TELEGRAM_BOT_TOKEN') ||
+    changedKeys.includes('TELEGRAM_BOT_USERNAME')
+  ) {
+    restartTelegramBot().catch((err) =>
+      console.error('[Bot Restart] Failed:', err?.message || err)
+    );
+  }
+});
+
+/**
+ * Har payment method ki live readiness — Settings tab me "Ready / Missing"
+ * status dikhane aur save ke baad warnings dene ke liye.
+ * Ready ka matlab: method ON hai AUR uske zaroori credentials bhi set hain.
+ */
+function getPaymentMethodReadiness() {
+  const vipPrice = Number(getCmsData().vip?.price ?? PAYMENT_CONFIG.vipPack.price);
+
+  const manualUpiMissing = [];
+  if (!PAYMENT_CONFIG.manualUpi.enabled) manualUpiMissing.push('Method enable nahi hai');
+  if (!PAYMENT_CONFIG.manualUpi.upiId) manualUpiMissing.push('UPI ID missing hai');
+
+  const razorpayMissing = [];
+  if (!PAYMENT_CONFIG.razorpay.enabled) razorpayMissing.push('Method enable nahi hai');
+  if (!PAYMENT_CONFIG.razorpay.keyId) razorpayMissing.push('Key ID missing hai');
+  if (!PAYMENT_CONFIG.razorpay.keySecret) razorpayMissing.push('Key Secret missing hai');
+
+  const razorpayLinkMissing = [];
+  if (!PAYMENT_CONFIG.razorpayLink.enabled) razorpayLinkMissing.push('Method enable nahi hai');
+  if (!PAYMENT_CONFIG.razorpayLink.paymentLink) razorpayLinkMissing.push('Payment Link missing hai');
+
+  const basepayMissing = [];
+  if (!PAYMENT_CONFIG.basepay.enabled) basepayMissing.push('Method enable nahi hai');
+  if (PAYMENT_CONFIG.gatewayName !== 'basepay') basepayMissing.push('PAYMENT_GATEWAY_NAME basepay nahi hai (restart-required)');
+  if (PAYMENT_CONFIG.mode !== 'live') basepayMissing.push('PAYMENT_MODE live nahi hai');
+  if (!PAYMENT_CONFIG.merchantId) basepayMissing.push('Merchant ID missing hai');
+  if (!PAYMENT_CONFIG.merchantSecret) basepayMissing.push('Merchant Secret missing hai');
+  if (Number(vipPrice) < BASEPAY_MINIMUM_AMOUNT) {
+    basepayMissing.push(`VIP price ₹${vipPrice} hai — BasePay ko ₹${BASEPAY_MINIMUM_AMOUNT}+ chahiye`);
+  }
+
+  if (PAYMENT_CONFIG.basepay.enabled && !isBasePayAvailable(vipPrice) && basepayMissing.length === 0) {
+    basepayMissing.push('Gateway configuration check karein (endpoint, channel code, currency aur credentials).');
+  }
+
+  return {
+    manual_upi: {
+      enabled: Boolean(PAYMENT_CONFIG.manualUpi.enabled),
+      ready: PAYMENT_CONFIG.manualUpi.enabled && Boolean(PAYMENT_CONFIG.manualUpi.upiId),
+      missing: manualUpiMissing,
+    },
+    razorpay: {
+      enabled: Boolean(PAYMENT_CONFIG.razorpay.enabled),
+      ready: isRazorpayReady(),
+      missing: razorpayMissing,
+    },
+    razorpay_link: {
+      enabled: Boolean(PAYMENT_CONFIG.razorpayLink.enabled),
+      ready: PAYMENT_CONFIG.razorpayLink.enabled && Boolean(PAYMENT_CONFIG.razorpayLink.paymentLink),
+      missing: razorpayLinkMissing,
+    },
+    basepay: {
+      enabled: Boolean(PAYMENT_CONFIG.basepay.enabled),
+      ready: isBasePayAvailable(vipPrice),
+      missing: basepayMissing,
+    },
+  };
+}
+
+function getPaymentWarnings(readiness) {
+  const warnings = [];
+  const methods = Object.values(readiness);
+
+  for (const [id, m] of Object.entries(readiness)) {
+    if (m.enabled && !m.ready) {
+      warnings.push(
+        `${id} enable hai lekin ready nahi — missing: ${m.missing.join(', ')}.`
+      );
+    }
+  }
+
+  if (!methods.some((m) => m.ready)) {
+    warnings.push(
+      '⚠️ Koi payment method ready nahi hai — users checkout par pay nahi kar payenge. Kam se kam ek method (jaise Manual UPI) enable + credentials set karein.'
+    );
+  }
+
+  return warnings;
+}
+
+function buildAdminSettingsPayload() {
+  const payload = getSettingsForAdmin();
+  const readiness = getPaymentMethodReadiness();
+
+  payload.paymentMethods = payload.paymentMethods.map((m) => ({
+    ...m,
+    ...(readiness[m.id] || {}),
+  }));
+  payload.warnings = getPaymentWarnings(readiness);
+
+  return payload;
+}
+
 /**
  * Per-order dynamic UPI intent banta hai — amount aur hamara order
  * reference auto-filled aata hai, taaki admin ko reconciliation easy ho.
@@ -453,10 +584,12 @@ function handlePublicConfig(_req, res) {
 
     paymentMethods: {
       manualUpi: {
-        enabled: isManualUpiEnabled(),
-        upiId: isManualUpiEnabled() ? PAYMENT_CONFIG.manualUpi.upiId : '',
-        payeeName: isManualUpiEnabled() ? PAYMENT_CONFIG.manualUpi.name : '',
-        qrUrl: isManualUpiEnabled() ? PAYMENT_CONFIG.manualUpi.qrUrl : '',
+        // Enabled sirf tab public dikhao jab UPI ID bhi set ho — warna user
+        // checkout par method dekh kar fail hoga (panel readiness warn karti hai).
+        enabled: isManualUpiEnabled() && Boolean(PAYMENT_CONFIG.manualUpi.upiId),
+        upiId: isManualUpiEnabled() && PAYMENT_CONFIG.manualUpi.upiId ? PAYMENT_CONFIG.manualUpi.upiId : '',
+        payeeName: isManualUpiEnabled() && PAYMENT_CONFIG.manualUpi.upiId ? PAYMENT_CONFIG.manualUpi.name : '',
+        qrUrl: isManualUpiEnabled() && PAYMENT_CONFIG.manualUpi.upiId ? PAYMENT_CONFIG.manualUpi.qrUrl : '',
       },
       razorpay: {
         // Orders API auto flow. Key ID public hai, secret kabhi nahi jata.
@@ -464,8 +597,8 @@ function handlePublicConfig(_req, res) {
         keyId: isRazorpayReady() ? PAYMENT_CONFIG.razorpay.keyId : '',
       },
       razorpayLink: {
-        enabled: isRazorpayLinkEnabled(),
-        paymentLink: isRazorpayLinkEnabled()
+        enabled: isRazorpayLinkEnabled() && Boolean(PAYMENT_CONFIG.razorpayLink.paymentLink),
+        paymentLink: isRazorpayLinkEnabled() && PAYMENT_CONFIG.razorpayLink.paymentLink
           ? PAYMENT_CONFIG.razorpayLink.paymentLink
           : '',
       },
@@ -1523,6 +1656,8 @@ app.get('/api/admin/overview', requireAdmin, async (_req, res) => {
         notifyUrl: PAYMENT_CONFIG.notifyUrl,
         basepayMinimumAmount: BASEPAY_MINIMUM_AMOUNT,
         razorpay: isRazorpayReady() ? 'READY (Orders API)' : 'NOT_CONFIGURED',
+        paymentMethodsReady: Object.values(getPaymentMethodReadiness())
+          .filter((m) => m.ready).length,
       },
 
       stats,
@@ -1560,6 +1695,103 @@ app.put('/api/admin/cms', requireAdmin, (req, res) => {
       success: false,
       error: err.message,
     });
+  }
+});
+
+/**
+ * ============================================================================
+ * ADMIN SETTINGS (SaaS-style) — /admin → Settings tab
+ * ============================================================================
+ * GET  /api/admin/settings → saari .env values (secrets sirf masked),
+ *                            payment readiness + warnings ke saath.
+ * PUT  /api/admin/settings → { values: { KEY: value | null } }
+ *                            null = panel override clear (server .env fallback)
+ *                            blank secret = unchanged
+ *                            Zyadatar changes LIVE apply, restart-required
+ *                            keys store me save hokar restart par lagte hain.
+ * POST /api/admin/settings/test-telegram → saved bot token ka live test
+ * ============================================================================
+ */
+app.get('/api/admin/settings', requireAdmin, (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json({
+      success: true,
+      ...buildAdminSettingsPayload(),
+    });
+  } catch (err) {
+    console.error('[Admin Settings GET Error]', err?.message || err);
+    return res.status(500).json({
+      success: false,
+      error: 'Settings load nahi ho payi.',
+    });
+  }
+});
+
+app.put('/api/admin/settings', requireAdmin, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const summary = await setRuntimeValues(req.body?.values);
+
+    return res.json({
+      success: true,
+      ...summary,
+      ...buildAdminSettingsPayload(),
+    });
+  } catch (err) {
+    return res.status(400).json({
+      success: false,
+      error: err.message || 'Settings save nahi ho payi.',
+    });
+  }
+});
+
+app.post('/api/admin/settings/test-telegram', requireAdmin, async (_req, res) => {
+  const token = APP_CONFIG.telegram.botToken;
+
+  if (!token) {
+    return res.status(400).json({
+      success: false,
+      error: 'TELEGRAM_BOT_TOKEN set nahi hai. Pehle Settings me token save karein.',
+    });
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const response = await fetch(
+      `https://api.telegram.org/bot${token}/getMe`,
+      { signal: controller.signal }
+    );
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok || !data?.ok) {
+      return res.status(400).json({
+        success: false,
+        error: `Telegram ne token reject kiya (HTTP ${response.status}). Token dobara check karein.`,
+      });
+    }
+
+    return res.json({
+      success: true,
+      bot: {
+        id: data.result?.id,
+        username: data.result?.username,
+        firstName: data.result?.first_name,
+      },
+      message: `✅ Token sahi hai — Bot @${data.result?.username} live test pass!`,
+    });
+  } catch (err) {
+    const isTimeout = err?.name === 'AbortError';
+    return res.status(502).json({
+      success: false,
+      error: isTimeout
+        ? 'Telegram se connect time out ho gaya. Dobara try karein.'
+        : 'Telegram se connect nahi ho paya. Internet/server check karein.',
+    });
+  } finally {
+    clearTimeout(timeout);
   }
 });
 

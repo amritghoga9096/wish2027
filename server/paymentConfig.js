@@ -1,7 +1,9 @@
 import crypto from 'crypto';
 import dotenv from 'dotenv';
+import { applyPersistedSettingsToEnv } from './runtimeSettings.js';
 
 dotenv.config();
+applyPersistedSettingsToEnv();
 
 /**
  * ============================================================================
@@ -23,23 +25,37 @@ dotenv.config();
  * ============================================================================
  */
 
-const gatewayName = (
-  process.env.PAYMENT_GATEWAY_NAME || 'basepay'
-).trim().toLowerCase();
-
-const isBasePay = gatewayName === 'basepay';
+// Gateway vars `let` hain taaki Admin Panel se live settings save hone par
+// refreshPaymentConfig() inhe nayi effective values se update kar sake.
+// Neeche wale saare signature/ready helpers in module vars ko call-time par
+// padhte hain, isliye live refresh ke baad woh bhi naye values use karenge.
+let gatewayName = '';
+let isBasePay = false;
+let configuredApiBaseUrl = '';
+let basePayCreateEndpoint = '';
 
 const BASEPAY_CREATE_ENDPOINT =
   'https://pay.basepays.com/pay/web';
 
-const configuredApiBaseUrl = (
-  process.env.PAYMENT_API_BASE_URL || ''
-).trim();
+function computeGatewayVars() {
+  gatewayName = (
+    process.env.PAYMENT_GATEWAY_NAME || 'basepay'
+  ).trim().toLowerCase();
 
-const basePayCreateEndpoint =
-  configuredApiBaseUrl || BASEPAY_CREATE_ENDPOINT;
+  isBasePay = gatewayName === 'basepay';
 
-export const PAYMENT_CONFIG = {
+  configuredApiBaseUrl = (
+    process.env.PAYMENT_API_BASE_URL || ''
+  ).trim();
+
+  basePayCreateEndpoint =
+    configuredApiBaseUrl || BASEPAY_CREATE_ENDPOINT;
+}
+
+computeGatewayVars();
+
+function buildPaymentConfig() {
+  return {
   mode: (process.env.PAYMENT_MODE || 'demo').trim().toLowerCase(),
 
   gatewayName,
@@ -168,7 +184,24 @@ export const PAYMENT_CONFIG = {
     returnUrl: 'return_url',
     timestamp: 'timestamp',
   },
-};
+  };
+}
+
+export const PAYMENT_CONFIG = buildPaymentConfig();
+
+/**
+ * Admin Panel → Settings se payment values save hone par PAYMENT_CONFIG ko
+ * nayi effective values se refresh karta hai (bina restart).
+ * Object identity same rehti hai, isliye saare importers ko turant nayi
+ * payment toggles/credentials mil jate hain.
+ * NOTE: PAYMENT_GATEWAY_NAME restart-required hai — panel save par uski
+ * process.env value live patch nahi hoti, isliye refresh me purani gateway
+ * value hi rehti hai aur nayi value agle restart par boot-apply se aayegi.
+ */
+export function refreshPaymentConfig() {
+  computeGatewayVars();
+  Object.assign(PAYMENT_CONFIG, buildPaymentConfig());
+}
 
 /**
  * ============================================================================

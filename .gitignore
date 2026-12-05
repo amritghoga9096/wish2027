@@ -4,3 +4,6 @@ dist/
 .DS_Store
 *.log
 wish2027-mac-ready.zip
+
+server/runtimeSettings.json
+server/runtimeSettings.json.tmp-*
