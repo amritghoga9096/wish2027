@@ -1,0 +1,11 @@
+# ==============================================================================
+# WISH2027 — Caddy reverse proxy + automatic HTTPS
+# ==============================================================================
+# Neeche apna asal domain likhein (ye file server par project root me rakhein).
+# Domain ka DNS A record pehle server ke IP par set hona chahiye,
+# tab Caddy khud hi free HTTPS certificate le lega.
+# ==============================================================================
+
+wish2027.in {
+	reverse_proxy app:4000
+}

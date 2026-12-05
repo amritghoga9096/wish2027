@@ -1,0 +1,51 @@
+# ==============================================================================
+# WISH2027 — PRODUCTION docker-compose
+# ==============================================================================
+# Server (VPS) par is file ko project root me rakhein (naam chahe
+# "docker-compose.prod.yml" rakhein ya "docker-compose.yml" — dono chalega).
+#
+# Chalane ka tareeka (agar naam .prod.yml hai):
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Agar naam sirf "docker-compose.yml" rakha hai:
+#   docker compose up -d --build
+#
+# Is setup me:
+# - app sirf andar ke network par sunta hai (bahar se direct 4000 band)
+# - Caddy (reverse proxy) HTTPS automatically deta hai — domain par
+#   pehle DNS A record server ke IP par set hona chahiye
+# - MongoDB Atlas use hoga (.env me MONGODB_URI) — is compose me mongo
+#   service isliye nahi hai kyunki Atlas backup/restore aasan hai
+# ==============================================================================
+
+services:
+  app:
+    build: .
+    container_name: wish2027-app
+    env_file:
+      - .env
+    environment:
+      PORT: "4000"
+      NODE_ENV: "production"
+    expose:
+      - "4000"
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    container_name: wish2027-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

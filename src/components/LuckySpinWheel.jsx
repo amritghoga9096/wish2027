@@ -11,13 +11,14 @@ import {
 } from 'lucide-react';
 import { playRewardPop } from '../utils/sound.js';
 import { showRewardedAd, trackMonetizationEvent } from '../utils/rewardedAds.js';
-import { openTelegramLink, triggerHaptic } from '../utils/telegram.js';
+import { openTelegramLink, triggerHaptic, getTelegramInitData } from '../utils/telegram.js';
 
 export default function LuckySpinWheel({
   rewards: cmsRewards,
   serverConfig,
   playerName = 'Friend',
   telegramId = '',
+  telegramInitData = '',
   muted,
   fortuneCode,
   onWinVip,
@@ -55,10 +56,19 @@ export default function LuckySpinWheel({
 
     try {
       // Strictly Server-Side Weighted Roll (0% chance real prizes NEVER win!)
+      // Telegram identity verified initData se jati hai (agar Telegram me ho).
+      // Body wala plain telegramId server ab ignore karta hai (spoofing band).
+      const initData = telegramInitData || getTelegramInitData();
+      const headers = { 'Content-Type': 'application/json' };
+
+      if (initData) {
+        headers['x-telegram-init-data'] = initData;
+      }
+
       const resp = await fetch('/api/spin/play', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerName, telegramId }),
+        headers,
+        body: JSON.stringify({ playerName }),
       });
       const data = await resp.json();
       if (!resp.ok || !data.success) throw new Error('Spin failed');
@@ -122,9 +132,14 @@ export default function LuckySpinWheel({
     }
   };
 
-  const handleShareSpin = () => {
-    onShareForSpin?.();
-    updateSpins(spinsLeft + 1);
+  const handleShareSpin = async () => {
+    // Extra spin sirf tab milega jab share asal me complete ho.
+    // Pehle button click par hi credit mil jata tha, chahe share cancel ho.
+    const result = await onShareForSpin?.();
+
+    if (result?.shared) {
+      updateSpins(spinsLeft + 1);
+    }
   };
 
   const conicStops = rewards

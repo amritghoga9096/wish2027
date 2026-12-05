@@ -50,6 +50,7 @@ import {
 import {
   initTelegramMiniApp,
   isInsideTelegram,
+  getTelegramInitData,
   openTelegramLink,
   triggerHaptic,
 } from './utils/telegram.js';
@@ -96,7 +97,12 @@ export default function App() {
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [serverConfig, setServerConfig] = useState(null);
   const [cmsData, setCmsData] = useState(null);
-  const [tgInfo, setTgInfo] = useState({ isTelegram: false, user: null, startParam: '' });
+  const [tgInfo, setTgInfo] = useState({
+    isTelegram: false,
+    user: null,
+    startParam: '',
+    initData: '',
+  });
 
   const injectedHeadRef = useRef('');
 
@@ -116,14 +122,82 @@ export default function App() {
   useEffect(() => {
     const user = initTelegramMiniApp();
     const startParam = window?.Telegram?.WebApp?.initDataUnsafe?.start_param || '';
-    setTgInfo({ isTelegram: isInsideTelegram(), user, startParam });
+    const initData = getTelegramInitData();
+
+    setTgInfo({
+      isTelegram: isInsideTelegram(),
+      user,
+      startParam,
+      initData,
+    });
+
     if (user?.firstName && !localStorage.getItem('wish2027_my_name')) {
       setMyName(user.firstName);
     }
+
     if (startParam && startParam.startsWith('from_')) {
       const fromBot = sanitizeName(startParam.replace('from_', '').replace(/_/g, ' '));
       if (fromBot) flashToast(`🎁 ${fromBot} ne aapko 2027 Gift bheja hai!`);
     }
+  }, []);
+
+  // Server se VIP status sync (Telegram user):
+  // Agar is Telegram account par server VIP hai (payment/referral/spin se),
+  // to naye device par bhi VIP milega — sirf localStorage ke bharose nahi.
+  useEffect(() => {
+    if (!tgInfo.initData || !tgInfo.user?.id) return;
+
+    let cancelled = false;
+
+    fetch(`/api/telegram/user/${tgInfo.user.id}`, {
+      headers: { 'x-telegram-init-data': tgInfo.initData },
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data?.found && data.isVip) {
+          localStorage.setItem('wish2027_vip', '1');
+          setIsVip(true);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tgInfo.initData, tgInfo.user?.id]);
+
+  // Server se VIP status sync (browser guest order):
+  // Pichla guest order PAID ho gaya hai to is browser me VIP unlock karo.
+  useEffect(() => {
+    let stored = null;
+
+    try {
+      const raw = localStorage.getItem('wish2027_guest_order');
+      stored = raw ? JSON.parse(raw) : null;
+    } catch {
+      stored = null;
+    }
+
+    if (!stored?.orderId || !stored?.token) return;
+
+    let cancelled = false;
+
+    fetch(`/api/payment/status/${stored.orderId}`, {
+      headers: { 'x-guest-order-token': stored.token },
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data?.success && data.vipUnlocked) {
+          localStorage.setItem('wish2027_vip', '1');
+          setIsVip(true);
+          localStorage.removeItem('wish2027_guest_order');
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -249,6 +323,9 @@ export default function App() {
         unlockVip(`${sharesRequired} Friends Shared — FREE VIP`);
       }
     }
+
+    // Caller (jaise Lucky Spin) ko pata chale ki share asal me hua ya nahi.
+    return result;
   };
 
   const handleCopySweetMsgAndLink = async () => {
@@ -582,6 +659,7 @@ export default function App() {
               serverConfig={serverConfig}
               playerName={myName || senderName}
               telegramId={tgInfo.user?.id ? String(tgInfo.user.id) : ''}
+              telegramInitData={tgInfo.initData}
               muted={muted}
               fortuneCode={fortune.luckyCode}
               onWinVip={(label) => unlockVip(label)}
@@ -690,6 +768,7 @@ export default function App() {
         onClose={() => setPaymentModalOpen(false)}
         defaultName={myName}
         telegramId={tgInfo.user?.id ? String(tgInfo.user.id) : ''}
+        telegramInitData={tgInfo.initData}
         serverConfig={serverConfig}
         onVipUnlocked={(orderId) => unlockVip(`Order ${orderId}`)}
       />

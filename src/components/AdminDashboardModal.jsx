@@ -4,6 +4,11 @@ import { X, Shield, KeyRound, RefreshCw, CheckCircle2, Terminal } from 'lucide-r
 /**
  * Owner-only Admin & Payment Gateway Signature Diagnostic Modal
  * Access via URL: https://yourdomain.in/?admin=1
+ *
+ * NOTE: Ye purana chhota diagnostic modal hai. Complete owner panel
+ * (/admin) AdminPanelPage.jsx me hai jahan pending UTR queue,
+ * approve/reject sab kuch hai. Is modal me sirf quick overview
+ * aur signature test rakha gaya hai.
  */
 export default function AdminDashboardModal({ open, onClose }) {
   const [adminKey, setAdminKey] = useState('');
@@ -52,16 +57,27 @@ export default function AdminDashboardModal({ open, onClose }) {
   };
 
   const manualApproveOrder = async (orderId) => {
+    setError('');
     try {
       const resp = await fetch(`/api/admin/orders/${orderId}/approve`, {
         method: 'POST',
-        headers: { 'x-admin-key': adminKey.trim() },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': adminKey.trim(),
+        },
+        body: JSON.stringify({ reviewedBy: 'admin-modal' }),
       });
-      if (resp.ok) {
-        loadOverview();
+      const data = await resp.json().catch(() => ({}));
+
+      if (!resp.ok || !data.success) {
+        throw new Error(
+          data.error || 'Approve failed. Sirf UTR-submitted orders approve hote hain.'
+        );
       }
-    } catch {
-      // ignore
+
+      loadOverview();
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -109,7 +125,7 @@ export default function AdminDashboardModal({ open, onClose }) {
                   required
                   value={adminKey}
                   onChange={(e) => setAdminKey(e.target.value)}
-                  placeholder="Default dev key: wish2027_dev_admin"
+                  placeholder="Enter Admin Secret Key"
                   className="w-full rounded-xl border border-white/15 bg-black/50 py-2.5 pl-9 pr-3 text-sm text-white focus:border-amber-400 focus:outline-none"
                 />
               </div>
@@ -161,6 +177,10 @@ export default function AdminDashboardModal({ open, onClose }) {
                 <strong className="text-amber-300">
                   {overview.system.paymentMode} • {overview.system.signType} ({overview.system.requestFormat})
                 </strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-amber-100/60">Razorpay Orders API:</span>
+                <strong className="text-emerald-300">{overview.system.razorpay || 'NOT_CONFIGURED'}</strong>
               </div>
             </div>
 
@@ -221,14 +241,18 @@ export default function AdminDashboardModal({ open, onClose }) {
                       <div>
                         <p className="font-mono font-bold text-white">{o.orderId}</p>
                         <p className="text-[10px] text-amber-100/60">
-                          {o.customerName} • ₹{o.amount} ({o.mode})
+                          {o.customerName} • ₹{o.amount} ({o.paymentMethod || o.mode})
+                          {o.utr ? ` • UTR: ${o.utr}` : ''}
+                          {o.utrStatus && o.utrStatus !== 'NOT_SUBMITTED'
+                            ? ` • ${o.utrStatus}`
+                            : ''}
                         </p>
                       </div>
                       {o.status === 'PAID' ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
                           <CheckCircle2 className="h-3 w-3" /> PAID
                         </span>
-                      ) : (
+                      ) : o.status === 'PENDING' && o.utrStatus === 'PENDING' ? (
                         <button
                           type="button"
                           onClick={() => manualApproveOrder(o.orderId)}
@@ -236,11 +260,18 @@ export default function AdminDashboardModal({ open, onClose }) {
                         >
                           Approve
                         </button>
+                      ) : (
+                        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-amber-100/70">
+                          {o.status}
+                        </span>
                       )}
                     </div>
                   ))
                 )}
               </div>
+              <p className="mt-2 text-[10px] text-amber-100/50">
+                Pending UTR approve/reject ke liye poora Admin Panel (/admin) use karein.
+              </p>
             </div>
           </div>
         )}

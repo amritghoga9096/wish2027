@@ -2,6 +2,7 @@ import { Bot, InlineKeyboard, Keyboard } from 'grammy';
 import { APP_CONFIG } from '../config.js';
 import { PAYMENT_CONFIG } from '../paymentConfig.js';
 import { getAffiliateDeals } from '../dealsConfig.js';
+import { getCmsData } from '../cmsStore.js';
 import {
   getOrCreateTelegramUser,
   getTelegramUserById,
@@ -19,6 +20,41 @@ function isAdmin(telegramId) {
   return APP_CONFIG.telegram.adminIds.includes(String(telegramId));
 }
 
+/**
+ * Telegram legacy Markdown me user ke naam me `_`, `*`, backtick ya `[`
+ * hone se poora message parse fail ho jata hai (aur naam se link injection
+ * bhi ho sakta hai). Isliye naam hamesha escape karke daalte hain.
+ */
+function escapeMd(value) {
+  return String(value ?? '').replace(/([_*`\[])/g, '\\$1');
+}
+
+/**
+ * VIP price aur free-VIP referral threshold hamesha CMS se aayenge —
+ * wahi ek source of truth hai jo Admin Panel se control hota hai.
+ * Pehle bot env values use karta tha, isliye panel se price badalne par
+ * bot purani price dikhata tha aur referral threshold match nahi karta tha.
+ */
+function getVipPriceForDisplay() {
+  const cmsPrice = Number(getCmsData()?.vip?.price);
+
+  if (Number.isFinite(cmsPrice) && cmsPrice > 0) {
+    return cmsPrice;
+  }
+
+  return PAYMENT_CONFIG.vipPack.price;
+}
+
+function getReferralsNeeded() {
+  const cmsShares = Number(getCmsData()?.vip?.sharesForFreeVip);
+
+  if (Number.isFinite(cmsShares) && cmsShares >= 1) {
+    return Math.floor(cmsShares);
+  }
+
+  return APP_CONFIG.telegram.referralsForVip;
+}
+
 function buildFortuneSummary(name, luckyCode) {
   const seed = name.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
   const money = 84 + (seed % 16);
@@ -30,7 +66,7 @@ function buildFortuneSummary(name, luckyCode) {
   const luckyMonth = months[seed % months.length];
 
   return (
-    `🔮 *${name} Ka 2027 Secret Report Card*\n` +
+    `🔮 *${escapeMd(name)} Ka 2027 Secret Report Card*\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
     `💰 *Paisa & Growth:* ${money}%\n` +
     `🚀 *Career & Success:* ${career}%\n` +
@@ -62,7 +98,7 @@ function buildBottomReplyKeyboard() {
     .text('👥 Invite 3 = Free VIP')
     .text('🔥 2027 Loot Deals')
     .row()
-    .text(`👑 VIP Pack (₹${PAYMENT_CONFIG.vipPack.price})`)
+    .text(`👑 VIP Pack (₹${getVipPriceForDisplay()})`)
     .text('🏆 Leaderboard')
     .resized()
     .persistent();
@@ -82,7 +118,7 @@ function buildMainMenuKeyboard(user) {
     .text('👥 Invite 3 = Free VIP', 'menu_invite')
     .row();
 
-  kb.text(`👑 Buy VIP (₹${PAYMENT_CONFIG.vipPack.price})`, 'menu_vip')
+  kb.text(`👑 Buy VIP (₹${getVipPriceForDisplay()})`, 'menu_vip')
     .text('🔥 2027 Loot Deals', 'menu_deals')
     .row();
 
@@ -106,10 +142,17 @@ async function checkChannelMembership(api, userId) {
 
   try {
     const member = await api.getChatMember(targetChannel, Number(userId));
-    return ['member', 'administrator', 'creator'].includes(member.status);
+    return ['member', 'administrator', 'creator', 'restricted'].includes(member.status);
   } catch (err) {
-    console.warn('[Telegram Bot] Force-Join check warning (ensure Bot is Channel Admin):', err.message);
-    return true;
+    // FAIL-CLOSED: Agar check hi nahi ho paya (bot channel admin nahi hai
+    // ya API error hai) to user ko member MAT mano.
+    // Pehle yahan `return true` tha — usse bina join kiye hi force-join
+    // bypass ho jata tha aur referral credit bhi mil jata tha.
+    // OWNER NOTE: Bot ko channel me Admin banana lazmi hai warna
+    // saare users /start par ruk jayenge (jo sahi behaviour hai jab
+    // config galat ho — pehle bot admin rights fix karein).
+    console.warn('[Telegram Bot] Force-Join check FAILED (fail-closed, ensure Bot is Channel Admin):', err.message);
+    return false;
   }
 }
 
@@ -122,7 +165,7 @@ async function configureBotProfileAndCommands(bot) {
     { command: 'gift', description: '🎆 Open 3D 2027 Gift & HD Poster App' },
     { command: 'fortune', description: '🔮 Check My 2027 Paisa, Career & Love Report' },
     { command: 'invite', description: '👥 Invite 3 Friends = Free VIP Gold Pack' },
-    { command: 'vip', description: `👑 Instant VIP Gold Pack (₹${PAYMENT_CONFIG.vipPack.price})` },
+    { command: 'vip', description: `👑 Instant VIP Gold Pack (₹${getVipPriceForDisplay()})` },
     { command: 'deals', description: '🔥 Today’s 2027 New Year Loot Deals (70% OFF)' },
     { command: 'leaderboard', description: '🏆 Top Inviters Leaderboard' },
     { command: 'help', description: '❓ All Commands & Support' },
@@ -199,7 +242,7 @@ export function createTelegramBot() {
       kb.url('🚀 Launch 3D 2027 Gift & Poster App', appUrl);
     }
     await ctx.reply(
-      `🎁 *${user.firstName}, aapka 3D 2027 Gift Box ready hai!*\n\nNeeche button dabakar interactive Three.js 3D Gift Box, Scratch Card aur HD Poster Maker kholein 👇`,
+      `🎁 *${escapeMd(user.firstName)}, aapka 3D 2027 Gift Box ready hai!*\n\nNeeche button dabakar interactive Three.js 3D Gift Box, Scratch Card aur HD Poster Maker kholein 👇`,
       { parse_mode: 'Markdown', reply_markup: kb }
     );
   };
@@ -227,7 +270,7 @@ export function createTelegramBot() {
     const shareText = `🎁 ${user.firstName} ne aapko 2027 ka 3D Surprise Gift Box & Secret Fortune Card bheja hai! Touch karke kholo 👇`;
     const forwardUrl = `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${encodeURIComponent(shareText)}`;
 
-    const needed = APP_CONFIG.telegram.referralsForVip;
+    const needed = getReferralsNeeded();
     const left = Math.max(0, needed - user.referralCount);
 
     const kb = new InlineKeyboard()
@@ -260,14 +303,14 @@ export function createTelegramBot() {
     );
     const kb = new InlineKeyboard();
     if (appUrl.startsWith('https://')) {
-      kb.webApp(`💳 Pay ₹${PAYMENT_CONFIG.vipPack.price} & Unlock VIP`, appUrl).row();
+      kb.webApp(`💳 Pay ₹${getVipPriceForDisplay()} & Unlock VIP`, appUrl).row();
     } else {
-      kb.url(`💳 Pay ₹${PAYMENT_CONFIG.vipPack.price} & Unlock VIP`, appUrl).row();
+      kb.url(`💳 Pay ₹${getVipPriceForDisplay()} & Unlock VIP`, appUrl).row();
     }
     kb.text('👥 OR Invite 3 Friends (Free)', 'menu_invite');
 
     await ctx.reply(
-      `👑 *Wish2027 VIP Gold Pack — Sirf ₹${PAYMENT_CONFIG.vipPack.price}!*\n\n` +
+      `👑 *Wish2027 VIP Gold Pack — Sirf ₹${getVipPriceForDisplay()}!*\n\n` +
         `✅ Watermark-Free 1080×1920 HD Posters\n` +
         `✅ Apni Photo Wala Gold Frame\n` +
         `✅ Exclusive VIP Gold & Crimson Themes\n` +
@@ -299,7 +342,7 @@ export function createTelegramBot() {
       return;
     }
     const lines = top.map(
-      (u, idx) => `${idx + 1}. *${u.firstName}* — ${u.referralCount} invites ${u.isVip ? '👑' : ''}`
+      (u, idx) => `${idx + 1}. *${escapeMd(u.firstName)}* — ${u.referralCount} invites ${u.isVip ? '👑' : ''}`
     );
     await ctx.reply(`🏆 *Wish2027 Top Inviters Leaderboard*\n━━━━━━━━━━━━━━━━━━\n${lines.join('\n')}`, {
       parse_mode: 'Markdown',
@@ -330,9 +373,9 @@ export function createTelegramBot() {
       const verifiedClaim = markPrizeClaimSubmitted(claimCode, from);
       if (verifiedClaim) {
         await ctx.reply(
-          `🏆🎉 *CONGRATULATIONS ${user.firstName}!*\n\n` +
+          `🏆🎉 *CONGRATULATIONS ${escapeMd(user.firstName)}!*\n\n` +
             `Aapka Real Prize Claim verify ho gaya hai!\n` +
-            `🎁 *Prize:* ${verifiedClaim.prizeLabel}\n` +
+            `🎁 *Prize:* ${escapeMd(verifiedClaim.prizeLabel)}\n` +
             `🎟️ *Claim Code:* \`${verifiedClaim.claimCode}\`\n\n` +
             `✅ Hamari team ko notification mil gaya hai. Aap apna naam & UPI/Delivery details isi chat mein bhej dein — 24 ghante ke andar contact hoga!`,
           { parse_mode: 'Markdown', reply_markup: buildBottomReplyKeyboard() }
@@ -343,7 +386,7 @@ export function createTelegramBot() {
           ctx.api
             .sendMessage(
               Number(adminId),
-              `🚨 *NEW REAL PRIZE CLAIM!*\n━━━━━━━━━━━━━━━━━━\n🎁 *Prize:* ${verifiedClaim.prizeLabel}\n🎟️ *Code:* \`${verifiedClaim.claimCode}\`\n👤 *Winner:* ${from.first_name} (@${from.username || 'no_username'})\n🆔 *Telegram ID:* \`${from.id}\``,
+              `🚨 *NEW REAL PRIZE CLAIM!*\n━━━━━━━━━━━━━━━━━━\n🎁 *Prize:* ${escapeMd(verifiedClaim.prizeLabel)}\n🎟️ *Code:* \`${verifiedClaim.claimCode}\`\n👤 *Winner:* ${escapeMd(from.first_name)} (@${escapeMd(from.username || 'no_username')})\n🆔 *Telegram ID:* \`${from.id}\``,
               { parse_mode: 'Markdown' }
             )
             .catch(() => {});
@@ -351,7 +394,7 @@ export function createTelegramBot() {
         return;
       } else {
         await ctx.reply(
-          `⚠️ Claim code \`${claimCode}\` invalid ya expire ho chuka hai. Agar aapne real prize jeeta hai toh screenshot ke saath support par message karein.`,
+          `⚠️ Ye claim code invalid hai ya pehle hi claim ho chuka hai. Agar aapne real prize jeeta hai toh screenshot ke saath support par message karein.`,
           { parse_mode: 'Markdown' }
         );
       }
@@ -361,7 +404,7 @@ export function createTelegramBot() {
 
     if (!isMember) {
       await ctx.reply(
-        `🎁 *Namaste ${user.firstName}!*\n\n` +
+        `🎁 *Namaste ${escapeMd(user.firstName)}!*\n\n` +
           `Aapka *2027 3D Surprise Gift Box + Secret Fortune Poster* ready hai!\n\n` +
           `Unlock karne ke liye bas 1 chhota step:\n` +
           `1️⃣ Hamara Official Channel join karein (Daily 70–90% OFF New Year Deals & Free Packs)\n` +
@@ -376,21 +419,21 @@ export function createTelegramBot() {
 
     const { referrer, referrerJustUnlockedVip } = await markChannelJoinedAndCreditReferral(
       from.id,
-      APP_CONFIG.telegram.referralsForVip
+      getReferralsNeeded()
     );
 
     if (referrer) {
-      const refNeeded = APP_CONFIG.telegram.referralsForVip;
+      const refNeeded = getReferralsNeeded();
       const notifyMsg = referrerJustUnlockedVip
-        ? `🎉👑 *BADHAI HO ${referrer.firstName}!*\n\n*${user.firstName}* ne aapke invite link se join kar liya! Aapke *${refNeeded}/${refNeeded} invites* poore ho gaye hain.\n\n✅ Aapka *VIP GOLD 2027 PACK FREE UNLOCK* ho gaya hai!`
-        : `🔥 *Great News ${referrer.firstName}!*\n\n*${user.firstName}* ne aapke link se Wish2027 join kiya!\n📊 Free VIP Progress: *${referrer.referralCount}/${refNeeded} Invites*`;
+        ? `🎉👑 *BADHAI HO ${escapeMd(referrer.firstName)}!*\n\n*${escapeMd(user.firstName)}* ne aapke invite link se join kar liya! Aapke *${refNeeded}/${refNeeded} invites* poore ho gaye hain.\n\n✅ Aapka *VIP GOLD 2027 PACK FREE UNLOCK* ho gaya hai!`
+        : `🔥 *Great News ${escapeMd(referrer.firstName)}!*\n\n*${escapeMd(user.firstName)}* ne aapke link se Wish2027 join kiya!\n📊 Free VIP Progress: *${referrer.referralCount}/${refNeeded} Invites*`;
 
       ctx.api.sendMessage(Number(referrer.telegramId), notifyMsg, { parse_mode: 'Markdown' }).catch(() => {});
     }
 
     // Set persistent bottom reply keyboard first
     await ctx.reply(
-      `🎆 *Welcome to Wish2027, ${user.firstName}!* 🇮🇳\n` +
+      `🎆 *Welcome to Wish2027, ${escapeMd(user.firstName)}!* 🇮🇳\n` +
         `Neeche quick buttons aur \`/\` commands ready hain 👇`,
       {
         parse_mode: 'Markdown',
@@ -403,7 +446,7 @@ export function createTelegramBot() {
       `🎁 *Your 2027 Surprise Dashboard*\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `🎟️ *Lucky Code:* \`${user.luckyCode}\`\n` +
-        `${user.isVip ? '👑 *Status:* VIP GOLD ACTIVE' : `👥 *Free VIP Progress:* ${user.referralCount}/${APP_CONFIG.telegram.referralsForVip} Friends Invited`}\n\n` +
+        `${user.isVip ? '👑 *Status:* VIP GOLD ACTIVE' : `👥 *Free VIP Progress:* ${user.referralCount}/${getReferralsNeeded()} Friends Invited`}\n\n` +
         `📌 *Quick Commands:* /gift • /fortune • /invite • /deals • /vip`,
       {
         parse_mode: 'Markdown',
@@ -426,10 +469,10 @@ export function createTelegramBot() {
       `❓ *Wish2027 Bot Commands Guide*\n` +
         `━━━━━━━━━━━━━━━━━━\n` +
         `/start — Restart & Open Main Menu\n` +
-        `/gift — 🎁 Open 3D 2027 Gift Box & HD Poster App\n` +
+        `/gift — 🎆 Open 3D 2027 Gift Box & HD Poster App\n` +
         `/fortune — 🔮 Check Your 2027 Secret Fortune\n` +
         `/invite — 👥 Invite 3 Friends = Free VIP Gold\n` +
-        `/vip — 👑 Instant VIP Gold Pack (₹${PAYMENT_CONFIG.vipPack.price})\n` +
+        `/vip — 👑 Instant VIP Gold Pack (₹${getVipPriceForDisplay()})\n` +
         `/deals — 🔥 Best New Year 2027 Gift Deals\n` +
         `/leaderboard — 🏆 Top Inviters Ranking\n\n` +
         `💡 _Type "/" anytime to see clickable command suggestions!_`,
@@ -466,19 +509,19 @@ export function createTelegramBot() {
 
     const { user, referrer, referrerJustUnlockedVip } = await markChannelJoinedAndCreditReferral(
       from.id,
-      APP_CONFIG.telegram.referralsForVip
+      getReferralsNeeded()
     );
 
     if (referrer) {
-      const refNeeded = APP_CONFIG.telegram.referralsForVip;
+      const refNeeded = getReferralsNeeded();
       const notifyMsg = referrerJustUnlockedVip
-        ? `🎉👑 *BADHAI HO ${referrer.firstName}!*\n\nAapke *${refNeeded}/${refNeeded} invites* poore ho gaye hain — *VIP GOLD 2027 PACK FREE UNLOCK* ho gaya hai!`
-        : `🔥 *${from.first_name}* ne aapke invite link se join kiya! Progress: *${referrer.referralCount}/${refNeeded}*`;
+        ? `🎉👑 *BADHAI HO ${escapeMd(referrer.firstName)}!*\n\nAapke *${refNeeded}/${refNeeded} invites* poore ho gaye hain — *VIP GOLD 2027 PACK FREE UNLOCK* ho gaya hai!`
+        : `🔥 *${escapeMd(from.first_name)}* ne aapke invite link se join kiya! Progress: *${referrer.referralCount}/${refNeeded}*`;
       ctx.api.sendMessage(Number(referrer.telegramId), notifyMsg, { parse_mode: 'Markdown' }).catch(() => {});
     }
 
     await ctx.editMessageText(
-      `✅ *Channel Verified! Welcome ${user?.firstName || from.first_name}!* 🎆\n\n` +
+      `✅ *Channel Verified! Welcome ${escapeMd(user?.firstName || from.first_name)}!* 🎆\n\n` +
         `Ab aap apna *3D 2027 Gift Box*, *HD Instagram/WhatsApp Story Poster* aur *Daily Loot Deals* access kar sakte hain!`,
       {
         parse_mode: 'Markdown',
@@ -557,10 +600,12 @@ export function createTelegramBot() {
     if (!list.length) {
       return ctx.reply('💳 Abhi tak koi order nahi aaya hai.');
     }
-    const lines = list.map(
-      (o) =>
-        `• \`${o.orderId}\` — ₹${o.amount} [${o.status}] (${o.customerName})`
-    );
+    const lines = list.map((o) => {
+      const method = o.paymentMethod || o.mode || '';
+      const utrPart =
+        o.utrStatus === 'PENDING' && o.utr ? ` • UTR: \`${o.utr}\`` : '';
+      return `• \`${o.orderId}\` — ₹${o.amount} [${o.status}] (${method}) (${o.customerName})${utrPart}`;
+    });
     await ctx.reply(`💳 *Recent 10 Orders*\n━━━━━━━━━━━━━━━━━━\n${lines.join('\n')}`, {
       parse_mode: 'Markdown',
     });
@@ -616,7 +661,7 @@ export function createTelegramBot() {
     await ctx.api.sendMessage(
       targetChannel,
       `🔥 *NEW YEAR 2027 LOOT DEAL!*\n\n🎁 *${title}*\n💸 *Offer Price:* ${price}\n\n⚡ _Limited stock — jaldi grab karein!_`,
-      { parse_mode: 'Markdown', reply_markup: kb }
+      { parse_mode: 'Markdown' }
     );
     await ctx.reply('✅ Deal posted to Official Channel!');
   });

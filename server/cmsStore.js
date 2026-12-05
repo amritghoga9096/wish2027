@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -240,8 +241,58 @@ export function getCmsData() {
   return cachedCms;
 }
 
+/**
+ * VIP price jaise payment-critical fields ki validation.
+ * Galat price save ho gaya to saare payment orders fail ho jate hain,
+ * isliye yahan pehle hi rok dete hain.
+ */
+function validateVipPaymentFields(vipUpdate) {
+  if (!vipUpdate || typeof vipUpdate !== 'object') return;
+
+  if (vipUpdate.price !== undefined) {
+    const price = Number(vipUpdate.price);
+
+    if (
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      Math.abs(price * 100 - Math.round(price * 100)) > 1e-7
+    ) {
+      throw new Error(
+        'VIP price must be a positive amount with maximum two decimal places.'
+      );
+    }
+  }
+
+  if (vipUpdate.mrp !== undefined) {
+    const mrp = Number(vipUpdate.mrp);
+
+    if (!Number.isFinite(mrp) || mrp < 0) {
+      throw new Error('VIP MRP must be a valid non-negative amount.');
+    }
+  }
+
+  if (vipUpdate.sharesForFreeVip !== undefined) {
+    const shares = Number(vipUpdate.sharesForFreeVip);
+
+    if (!Number.isInteger(shares) || shares < 1 || shares > 20) {
+      throw new Error('Shares for free VIP must be between 1 and 20.');
+    }
+  }
+}
+
 export function saveCmsData(partialUpdate) {
+  validateVipPaymentFields(partialUpdate?.vip);
+
   const current = getCmsData();
+
+  // winChance hamesha finite non-negative number me save hoga.
+  const spinRewardsToSave = Array.isArray(partialUpdate.spinRewards)
+    ? partialUpdate.spinRewards.map((slice) => ({
+        ...slice,
+        winChance: Math.max(0, Number(slice?.winChance) || 0),
+      }))
+    : null;
+
   const updated = {
     ...current,
     ...(partialUpdate.vip ? { vip: { ...current.vip, ...partialUpdate.vip } } : {}),
@@ -253,7 +304,7 @@ export function saveCmsData(partialUpdate) {
       ? { appOpenAd: { ...current.appOpenAd, ...partialUpdate.appOpenAd } }
       : {}),
     ...(Array.isArray(partialUpdate.deals) ? { deals: partialUpdate.deals } : {}),
-    ...(Array.isArray(partialUpdate.spinRewards) ? { spinRewards: partialUpdate.spinRewards } : {}),
+    ...(spinRewardsToSave ? { spinRewards: spinRewardsToSave } : {}),
     ...(Array.isArray(partialUpdate.customWishes) ? { customWishes: partialUpdate.customWishes } : {}),
   };
 
@@ -269,7 +320,7 @@ export function saveCmsData(partialUpdate) {
 /**
  * STRICT Server-Side Weighted Spin Selector:
  * - Any item with winChance <= 0 is STRICTLY EXCLUDED (0.000% chance of EVER winning!)
- * - Uses cryptographically unbiased random selection across remaining positive weights.
+ * - Uses cryptographically secure unbiased random selection across remaining positive weights.
  */
 export function pickWeightedSpinReward() {
   const rewards = getCmsData().spinRewards || [];
@@ -285,11 +336,16 @@ export function pickWeightedSpinReward() {
   }
 
   const totalWeight = eligible.reduce((acc, e) => acc + e.weight, 0);
-  let roll = Math.random() * totalWeight;
+
+  // Math.random ki jagah crypto random — server-side spin ke liye zyada secure.
+  const roll =
+    (crypto.randomInt(0, 1000000000) / 1000000000) * totalWeight;
+
+  let remainingRoll = roll;
 
   for (const entry of eligible) {
-    roll -= entry.weight;
-    if (roll <= 0) {
+    remainingRoll -= entry.weight;
+    if (remainingRoll <= 0) {
       return { index: entry.index, reward: entry.item };
     }
   }

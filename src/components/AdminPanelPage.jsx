@@ -40,6 +40,8 @@ export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [rejectingOrderId, setRejectingOrderId] = useState('');
+  const [rejectReason, setRejectReason] = useState('');
 
   const headers = (keyOverride) => ({
     'Content-Type': 'application/json',
@@ -142,13 +144,56 @@ export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
   };
 
   const manualApproveOrder = async (orderId) => {
-    const resp = await fetch(`/api/admin/orders/${orderId}/approve`, {
-      method: 'POST',
-      headers: headers(),
-    });
-    if (resp.ok) {
+    setError('');
+    try {
+      const resp = await fetch(`/api/admin/orders/${orderId}/approve`, {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ reviewedBy: 'admin-panel' }),
+      });
+      const data = await resp.json().catch(() => ({}));
+
+      if (!resp.ok || !data.success) {
+        throw new Error(
+          data.error || 'Approve failed. Sirf UTR-submitted manual orders approve hote hain.'
+        );
+      }
+
       flashNotice(`✅ Order ${orderId} approved & VIP unlocked!`);
-      loadAll();
+      await loadAll();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const manualRejectOrder = async (orderId) => {
+    const reason = rejectReason.trim();
+
+    if (reason.length < 3) {
+      setError('Reject reason kam se kam 3 characters likhein.');
+      return;
+    }
+
+    setError('');
+
+    try {
+      const resp = await fetch(`/api/admin/orders/${orderId}/reject`, {
+        method: 'POST',
+        headers: headers(),
+        body: JSON.stringify({ reviewedBy: 'admin-panel', reason }),
+      });
+      const data = await resp.json().catch(() => ({}));
+
+      if (!resp.ok || !data.success) {
+        throw new Error(data.error || 'Reject failed.');
+      }
+
+      flashNotice(`Order ${orderId} rejected.`);
+      setRejectingOrderId('');
+      setRejectReason('');
+      await loadAll();
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -386,6 +431,10 @@ export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
                     <strong className="text-amber-300">
                       {overview.system.paymentMode} • {overview.system.signType} ({overview.system.requestFormat})
                     </strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-amber-100/65">Razorpay Orders API:</span>
+                    <strong className="text-emerald-300">{overview.system.razorpay || 'NOT_CONFIGURED'}</strong>
                   </div>
                 </div>
               </div>
@@ -1212,6 +1261,97 @@ export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
                   )}
                 </div>
 
+                {/* Pending UTR Verification Queue */}
+                <div className="luxury-glass rounded-3xl p-4">
+                  <h3 className="mb-3 font-display text-sm font-black text-amber-200">
+                    Pending UTR Verification ({overview.pendingOrders?.length || 0})
+                  </h3>
+                  <p className="mb-3 text-[11px] text-amber-100/60">
+                    Sirf wahi orders yahan dikhte hain jinka UTR submit ho chuka hai.
+                    Pehle apne UPI/Razorpay dashboard me UTR ka amount match karke dekhein, phir Approve/Reject karein.
+                  </p>
+                  <div className="space-y-2">
+                    {(overview.pendingOrders || []).length === 0 ? (
+                      <p className="py-6 text-center text-xs text-amber-100/50">
+                        Koi pending UTR nahi hai.
+                      </p>
+                    ) : (
+                      overview.pendingOrders.map((o) => (
+                        <div
+                          key={o.orderId}
+                          className="space-y-2 rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="font-mono font-bold text-white">{o.orderId}</p>
+                              <p className="text-[11px] text-amber-100/60">
+                                {o.customerName} • ₹{o.amount} ({o.paymentMethod || o.mode})
+                                {o.createdAt
+                                  ? ` • ${new Date(o.createdAt).toLocaleString('en-IN')}`
+                                  : ''}
+                              </p>
+                              <p className="mt-0.5 font-mono text-[11px] font-bold text-emerald-300">
+                                UTR: {o.utr}
+                              </p>
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => manualApproveOrder(o.orderId)}
+                                className="gold-btn rounded-lg px-3 py-1.5 text-[11px] font-black text-slate-950"
+                              >
+                                Approve VIP
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRejectingOrderId(
+                                    rejectingOrderId === o.orderId ? '' : o.orderId
+                                  );
+                                  setRejectReason('');
+                                  setError('');
+                                }}
+                                className="rounded-lg bg-rose-500/20 px-3 py-1.5 text-[11px] font-bold text-rose-300"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </div>
+
+                          {rejectingOrderId === o.orderId && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                value={rejectReason}
+                                onChange={(e) => setRejectReason(e.target.value)}
+                                placeholder="Reject reason likhein (kam se kam 3 characters)"
+                                className="w-full flex-1 rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs text-white sm:w-auto"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => manualRejectOrder(o.orderId)}
+                                className="rounded-lg bg-rose-500 px-3 py-1.5 text-[11px] font-black text-white"
+                              >
+                                Confirm Reject
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRejectingOrderId('');
+                                  setRejectReason('');
+                                }}
+                                className="rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-bold text-amber-100"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
                 <div className="luxury-glass rounded-3xl p-4">
                   <h3 className="mb-3 font-display text-sm font-black text-amber-200">
                     Recent VIP Orders ({overview.recentOrders.length})
@@ -1228,14 +1368,19 @@ export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
                           <div>
                             <p className="font-mono font-bold text-white">{o.orderId}</p>
                             <p className="text-[11px] text-amber-100/60">
-                              {o.customerName} • ₹{o.amount} ({o.mode})
+                              {o.customerName} • ₹{o.amount} ({o.paymentMethod || o.mode}) •{' '}
+                              {o.status}
+                              {o.utrStatus && o.utrStatus !== 'NOT_SUBMITTED'
+                                ? ` • UTR: ${o.utrStatus}`
+                                : ''}
+                              {o.utr ? ` • ${o.utr}` : ''}
                             </p>
                           </div>
                           {o.status === 'PAID' ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-bold text-emerald-300">
                               <CheckCircle2 className="h-3 w-3" /> PAID
                             </span>
-                          ) : (
+                          ) : o.status === 'PENDING' && o.utrStatus === 'PENDING' ? (
                             <button
                               type="button"
                               onClick={() => manualApproveOrder(o.orderId)}
@@ -1243,6 +1388,10 @@ export default function AdminPanelPage({ onExitAdmin, onCmsUpdated }) {
                             >
                               Approve VIP
                             </button>
+                          ) : (
+                            <span className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-amber-100/70">
+                              {o.status}
+                            </span>
                           )}
                         </div>
                       ))
