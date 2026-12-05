@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Crown, ShieldCheck, Loader2, ExternalLink, CheckCircle2, AlertCircle, Copy, Check } from 'lucide-react';
 import { BRAND_CONFIG } from '../config/monetization.js';
 import { getTelegramInitData, openExternalLink } from '../utils/telegram.js';
+import { guestTokenForOrder } from '../utils/guestOrder.js';
 
 const GUEST_ORDER_STORAGE_KEY = 'wish2027_guest_order';
 
@@ -146,12 +147,7 @@ export default function PaymentModal({
   const methods = availablePaymentMethods(serverConfig);
   const hasTelegramSession = Boolean(telegramInitData || getTelegramInitData());
 
-  const tokenForOrder = (order) => {
-    if (order?.guestAccessToken) return order.guestAccessToken;
-
-    const stored = loadStoredGuestOrder();
-    return stored?.orderId === order?.orderId ? stored.token : '';
-  };
+  const tokenForOrder = (order) => guestTokenForOrder(order, loadStoredGuestOrder());
 
   const buildAuthHeaders = (order) => {
     const headers = { 'Content-Type': 'application/json' };
