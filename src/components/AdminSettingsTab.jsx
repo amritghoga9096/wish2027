@@ -73,6 +73,9 @@ export default function AdminSettingsTab({ adminKey, flashNotice, setError, onSa
   const [restartPending, setRestartPending] = useState([]);
   const [botTesting, setBotTesting] = useState(false);
   const [botTestResult, setBotTestResult] = useState(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteResult, setDeleteResult] = useState('');
 
   const headers = () => ({
     'Content-Type': 'application/json',
@@ -199,6 +202,28 @@ export default function AdminSettingsTab({ adminKey, flashNotice, setError, onSa
       setError?.(err.message);
     } finally {
       setSavingKey('');
+    }
+  };
+
+  const clearDatabase = async () => {
+    if (deleteConfirmation !== 'DELETE ALL APP DATA' || deleting) return;
+    if (!window.confirm('Final confirmation: permanently delete ALL app users and payment orders? This cannot be undone.')) return;
+    setDeleting(true);
+    setDeleteResult('');
+    setError?.('');
+    try {
+      const resp = await fetch('/api/admin/database/clear', {
+        method: 'POST', headers: headers(),
+        body: JSON.stringify({ confirmation: deleteConfirmation }),
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok || !payload.success) throw new Error(payload.error || 'Database clear failed.');
+      setDeleteResult(`Deleted ${payload.deleted.users} users and ${payload.deleted.orders} orders.`);
+      setDeleteConfirmation('');
+    } catch (err) {
+      setDeleteResult(err.message);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -665,6 +690,34 @@ export default function AdminSettingsTab({ adminKey, flashNotice, setError, onSa
           </div>
         </div>
       ))}
+
+      <section className="rounded-3xl border border-rose-500/50 bg-rose-950/30 p-5 space-y-3">
+        <h3 className="flex items-center gap-2 font-display text-base font-black text-rose-200">
+          <ShieldAlert className="h-5 w-5" /> Danger Zone — Clear App Database
+        </h3>
+        <p className="text-xs leading-relaxed text-rose-100/80">
+          Permanently deletes all app MongoDB users and payment orders, including VIP and payment records.
+          In-memory claims and metrics are also cleared. This cannot be undone; back up MongoDB first.
+          Pause payments, webhooks and bot traffic before clearing: new data can arrive during the operation.
+          Other MongoDB collections, indexes, CMS, uploaded files and settings are not deleted.
+          MongoDB must be connected. Partial deletion is possible if an error occurs.
+        </p>
+        <label htmlFor="clear-database-confirmation" className="block text-xs font-bold text-rose-200">
+          Type DELETE ALL APP DATA to confirm
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <input id="clear-database-confirmation" value={deleteConfirmation}
+            onChange={(e) => setDeleteConfirmation(e.target.value)} autoComplete="off"
+            className="min-w-0 flex-1 rounded-xl border border-rose-400/40 bg-black/50 px-3 py-2 text-sm text-white"
+            placeholder="DELETE ALL APP DATA" />
+          <button type="button" onClick={clearDatabase}
+            disabled={deleting || deleteConfirmation !== 'DELETE ALL APP DATA'}
+            className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-black text-white disabled:cursor-not-allowed disabled:opacity-40">
+            {deleting ? 'Deleting…' : 'Permanently clear app data'}
+          </button>
+        </div>
+        {deleteResult && <p role="status" className="text-xs font-bold text-rose-100">{deleteResult}</p>}
+      </section>
 
       {/* ============ BOOTSTRAP LOCKED KEYS ============ */}
       <div className="luxury-glass space-y-3 rounded-3xl border-dashed p-5">

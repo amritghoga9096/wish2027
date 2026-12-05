@@ -29,6 +29,7 @@ import {
 import { connectDatabase, isDatabaseConnected } from './db.js';
 
 import {
+  clearApplicationDatabase,
   getTelegramUserById,
   createGuestOrderAccessToken,
   getOrderForOwner,
@@ -1712,6 +1713,24 @@ app.put('/api/admin/cms', requireAdmin, (req, res) => {
  * POST /api/admin/settings/test-telegram → saved bot token ka live test
  * ============================================================================
  */
+// Irreversible: restricted to this application's own collections. The explicit
+// phrase is checked on the server as well as in the browser.
+app.post('/api/admin/database/clear', requireAdmin, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.body?.confirmation !== 'DELETE ALL APP DATA') {
+    return res.status(400).json({ success: false, error: 'Type DELETE ALL APP DATA to confirm.' });
+  }
+  if (!isDatabaseConnected()) {
+    return res.status(503).json({ success: false, error: 'MongoDB is not connected. No data was deleted.' });
+  }
+  try {
+    const deleted = await clearApplicationDatabase(req.body.confirmation);
+    return res.json({ success: true, deleted });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.get('/api/admin/settings', requireAdmin, (_req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
